@@ -3,7 +3,7 @@ import { FilePlus2, Layers, Package } from 'lucide-react';
 import { useAdicionarItem } from '@/api/orcamento/orcamentos';
 import { useBuscarReferencias, type TipoBusca } from '@/api/orcamento/referencias';
 import { Badge, Button, Combobox, DemoBadge, Field, Input, Modal, NumberInput, Select, Tabs, useToast } from '@/components/ui';
-import { formatMoeda } from '@/lib/format';
+import { formatMoeda, parseNumeroBR } from '@/lib/format';
 import { LABEL_INSUMO_TIPO } from '@/lib/labels';
 import { mensagemErro } from '@/lib/supabase';
 import type { OrcamentoItem, ReferenciaBusca } from '@/types/database';
@@ -32,11 +32,19 @@ export function AdicionarItemBarra({
   const [livre, setLivre] = useState(false);
   const [dLivre, setDLivre] = useState({ descricao: '', unidade: 'UN', custo: null as number | null, quantidade: null as number | null });
 
-  const add = async (r: ReferenciaBusca | null) => {
+  // ao escolher um serviço, pergunta a quantidade antes de incluir (sem quantidade o total fica zero)
+  const [escolhido, setEscolhido] = useState<ReferenciaBusca | null>(null);
+  const [qtdTexto, setQtdTexto] = useState('');
+  const qtd = parseNumeroBR(qtdTexto);
+
+  const add = async () => {
+    const r = escolhido;
     if (!r || !etapaId) return;
     try {
-      const item = await adicionar.mutateAsync({ etapaId, referenciaTipo: r.tipo, referenciaId: r.id, quantidade: 0 });
+      const item = await adicionar.mutateAsync({ etapaId, referenciaTipo: r.tipo, referenciaId: r.id, quantidade: qtd && qtd > 0 ? qtd : 0 });
       toast.success('Item adicionado', `${r.codigo} – ${r.descricao.slice(0, 60)}`);
+      setEscolhido(null);
+      setQtdTexto('');
       onAdicionado?.(item);
     } catch (e) {
       toast.error('Não foi possível adicionar', mensagemErro(e));
@@ -63,7 +71,7 @@ export function AdicionarItemBarra({
 
   return (
     <div className="no-print mb-2 flex flex-wrap items-center gap-2 rounded border border-border bg-surface px-2.5 py-2 shadow-xs">
-      <Rotulo className="shrink-0">Adicionar em</Rotulo>
+      <Rotulo className="shrink-0">Adicionar na etapa</Rotulo>
       <div className="w-56 shrink-0">
         <Select size="sm" aria-label="Etapa de destino" value={etapaId} onChange={(e) => onEtapa(e.target.value)}
           options={etapas.map((e) => ({ value: e.id, label: `${' '.repeat(e.nivel - 1)}${e.codigo} ${e.nome}` }))} />
@@ -73,7 +81,7 @@ export function AdicionarItemBarra({
       <div className="min-w-[320px] flex-1">
         <Combobox<ReferenciaBusca>
           value={null}
-          onChange={(r) => void add(r)}
+          onChange={(r) => { if (r) { setEscolhido(r); setQtdTexto(''); } }}
           onSearch={setTermo}
           items={busca.data ?? []}
           loading={busca.isFetching}
@@ -83,8 +91,8 @@ export function AdicionarItemBarra({
           disabled={!etapaId || adicionar.isPending}
           getKey={(r) => `${r.tipo}-${r.id}`}
           getLabel={(r) => `${r.codigo} ${r.descricao}`}
-          placeholder="Código SINAPI ou descrição (ex.: 87503, alvenaria bloco cerâmico)…"
-          emptyText={termo.trim().length < 2 ? 'Digite ao menos 2 caracteres' : 'Nada encontrado nesta data-base'}
+          placeholder="Digite o serviço ou material (ex.: alvenaria, pintura, piso, cimento)…"
+          emptyText={termo.trim().length < 2 ? 'Digite pelo menos 2 letras' : 'Nada encontrado. Tente outra palavra (ex.: “parede” → “alvenaria”).'}
           maxListHeight={380}
           listHeader={
             <div className="grid grid-cols-[52px_64px_1fr_40px_84px] gap-2 px-2 font-mono text-2xs uppercase tracking-[0.08em] text-fg-subtle">
@@ -111,6 +119,46 @@ export function AdicionarItemBarra({
         />
       </div>
       <Button size="sm" leftIcon={<FilePlus2 />} disabled={!etapaId} onClick={() => setLivre(true)}>Item livre</Button>
+
+      <Modal
+        open={escolhido !== null}
+        onClose={() => setEscolhido(null)}
+        size="sm"
+        title="Quantidade"
+        description={escolhido ? `${escolhido.codigo} · ${escolhido.descricao}` : undefined}
+        footer={
+          <>
+            <Button onClick={() => setEscolhido(null)}>Cancelar</Button>
+            <Button variant="primary" loading={adicionar.isPending} disabled={qtdTexto.trim() !== '' && (qtd === null || qtd < 0)} onClick={() => void add()}>
+              Adicionar ao orçamento
+            </Button>
+          </>
+        }
+      >
+        {escolhido && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void add();
+            }}
+            className="space-y-3"
+          >
+            <Field label={`Quantos ${escolhido.unidade} vai usar?`} hint="Ex.: 25 ou 12,5. Você pode mudar depois na coluna QUANT.">
+              {(p) => (
+                <Input {...p} data-autofocus inputMode="decimal" suffix={escolhido.unidade} placeholder="0" value={qtdTexto}
+                  onChange={(e) => setQtdTexto(e.target.value)} className="text-right font-mono text-lg" />
+              )}
+            </Field>
+            <div className="flex items-center justify-between rounded border border-border bg-surface-2 px-3 py-2 text-sm">
+              <span className="text-fg-muted">
+                {qtd && qtd > 0 ? `${qtdTexto} × ${formatMoeda(escolhido.preco)}` : `Preço unitário ${formatMoeda(escolhido.preco)}`}
+              </span>
+              <span className="num font-semibold text-fg">{qtd && qtd > 0 && escolhido.preco !== null ? formatMoeda(Math.round(qtd * escolhido.preco * 100) / 100) : '—'}</span>
+            </div>
+            <p className="text-xs text-fg-subtle">Valor sem BDI. O BDI é somado no total do orçamento.</p>
+          </form>
+        )}
+      </Modal>
 
       <Modal open={livre} onClose={() => setLivre(false)} size="sm" title="Item livre" description="Serviço sem referência (custo digitado)."
         footer={<><Button onClick={() => setLivre(false)}>Cancelar</Button><Button variant="primary" loading={adicionar.isPending} onClick={() => void addLivre()}>Adicionar</Button></>}>

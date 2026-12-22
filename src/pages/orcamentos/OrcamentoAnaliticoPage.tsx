@@ -15,13 +15,14 @@ import { CotacoesDrawer } from '@/components/orcamento/CotacoesDrawer';
 import { descendentes, montarEap, nivelEtapa, novaOrdemIrmao, type LinhaEtapa, type LinhaItem } from '@/components/orcamento/eap';
 import { MemoriaCalculoDrawer } from '@/components/orcamento/MemoriaCalculoDrawer';
 import {
-  Badge, Button, Checkbox, ConfirmDialog, DropdownMenu, EmptyState, Field, IconButton, Input, LoadingBlock, Modal, NumberInput, Select,
+  Alert, Badge, Button, Checkbox, ConfirmDialog, DropdownMenu, EmptyState, Field, IconButton, Input, LoadingBlock, Modal, NumberInput, Select,
   TBody, TFoot, THead, Table, Td, Th, Tooltip, Tr, useToast,
 } from '@/components/ui';
 import { calcularItem } from '@/lib/calc';
 import { cn } from '@/lib/cn';
 import { formatMoeda, formatPercent, formatQuantidade } from '@/lib/format';
 import { mensagemErro } from '@/lib/supabase';
+import { GuiaOrcamento } from '@/components/orcamento/GuiaOrcamento';
 import type { OrcamentoEtapa, OrcamentoItem } from '@/types/database';
 
 type LEtapa = LinhaEtapa<OrcamentoEtapa>;
@@ -139,8 +140,16 @@ export default function OrcamentoAnaliticoPage() {
 
   const tudoSel = itensVisiveis.length > 0 && itensVisiveis.every((l) => sel.has(l.id));
 
+  const semQuantidade = itens.filter((i) => !i.usa_memoria && Number(i.quantidade) === 0).length;
+
   return (
     <>
+      {editavel && <GuiaOrcamento temEtapa={etapas.length > 0} temItem={itens.length > 0} semQuantidade={semQuantidade} />}
+      {editavel && semQuantidade > 0 && (
+        <Alert variant="warning" className="no-print mb-2" title={semQuantidade === 1 ? '1 item sem quantidade' : `${semQuantidade} itens sem quantidade`}>
+          O total soma <b>quantidade × preço</b>. Clique no campo amarelo da coluna <b>QUANT.</b>, digite a quantidade e aperte Enter.
+        </Alert>
+      )}
       {editavel && (
         <AdicionarItemBarra
           orcamentoId={id}
@@ -173,8 +182,14 @@ export default function OrcamentoAnaliticoPage() {
       </div>
 
       {etapas.length === 0 ? (
-        <EmptyState icon={<FolderPlus />} title="Planilha vazia" description="Crie a primeira etapa da EAP para começar a orçar."
-          action={editavel && <Button variant="primary" onClick={() => setNovaEtapa({ parentId: null, nome: '' })}>Criar etapa</Button>} />
+        <EmptyState icon={<FolderPlus />} title="Orçamento vazio" description="Comece criando a primeira etapa. Depois é só buscar os serviços e informar as quantidades."
+          action={editavel && (
+            <Button variant="primary" loading={criarEtapa.isPending} onClick={() => void criarEtapa.mutateAsync({ nome: 'Serviços preliminares', parentId: null, ordem: 1 })
+              .then((e) => setDestino(e.id))
+              .catch((e) => toast.error('Não foi possível começar', mensagemErro(e)))}>
+              Começar orçamento
+            </Button>
+          )} />
       ) : (
         <Table ref={tabela} density="compact" gridLines stickyHeader containerClassName="max-h-[calc(100vh-330px)] min-h-[320px]" aria-label="Planilha orçamentária">
           <THead>
@@ -385,7 +400,9 @@ function LinhaItemPlanilha({
             {formatQuantidade(it.quantidade)}
           </button>
         ) : editavel ? (
-          <NumberInput size="sm" aria-label={`Quantidade do item ${l.codigo}`} data-col="qtd" data-row={idx} className={cell} decimals={4} min={0} value={it.quantidade}
+          <NumberInput size="sm" aria-label={`Quantidade do item ${l.codigo}`} data-col="qtd" data-row={idx}
+            className={cn(cell, Number(it.quantidade) === 0 && '!border-warning/60 !bg-warning/15')} title={Number(it.quantidade) === 0 ? 'Digite a quantidade' : undefined}
+            decimals={4} min={0} value={it.quantidade}
             onChange={(v) => onPatch({ quantidade: v ?? 0 })} onKeyDown={onTecla('qtd', idx)} />
         ) : (
           formatQuantidade(it.quantidade)
