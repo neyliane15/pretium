@@ -120,6 +120,9 @@ vez e nesta ordem, os arquivos de [`supabase/instalacao/`](supabase/instalacao/L
 
 ### 2. Front (build estático)
 
+**Branch de produção:** `main` (na Vercel: *Settings → Environments → Production → Branch Tracking*).
+
+
 Variáveis de ambiente (lidas **no build** pelo Vite):
 
 | Variável | Valor |
