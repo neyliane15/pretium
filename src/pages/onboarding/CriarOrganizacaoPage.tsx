@@ -2,7 +2,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Building2, LogOut, Mail } from 'lucide-react';
-import { Alert, Badge, Button, Field, Input, useToast } from '@/components/ui';
+import { Alert, Badge, Button, Field, Input, LoadingBlock, useToast } from '@/components/ui';
 import { useCriarOrganizacao, useMeusConvites } from '@/api/core/organizacao';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOrganizacao } from '@/contexts/OrganizacaoContext';
@@ -16,7 +16,7 @@ import { AuthLayout } from '@/pages/auth/AuthLayout';
 /** Onboarding: aceitar convite pendente ou criar o próprio escritório. Dono: FRONTEND-1. */
 export default function CriarOrganizacaoPage() {
   const { signOut, profile } = useAuth();
-  const { organizacao, organizacoes } = useOrganizacao();
+  const { organizacao, organizacoes, loading: carregandoOrgs } = useOrganizacao();
   const { data: convites = [] } = useMeusConvites();
   const criar = useCriarOrganizacao();
   const nav = useNavigate();
@@ -41,6 +41,9 @@ export default function CriarOrganizacaoPage() {
       onError: (e) => toast.error('Não foi possível criar o escritório', mensagemErro(e)),
     });
   });
+
+  // só decide "primeiro escritório" depois de saber quais empresas o usuário já tem
+  if (carregandoOrgs) return <LoadingBlock />;
 
   return (
     <AuthLayout

@@ -25,15 +25,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  // perfil sendo carregado após o login: as telas esperam (senão concluem "sem empresa" cedo demais,
+  // o que acontecia no celular, onde a rede é mais lenta)
+  const [perfilFalhou, setPerfilFalhou] = useState(false);
 
   const carregarPerfil = useCallback(async (userId: string | undefined) => {
     if (!userId) {
       setProfile(null);
       return;
     }
-    const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
-    // mantém o perfil anterior em falha transitória de rede
-    if (!error) setProfile(data ?? null);
+    setPerfilFalhou(false);
+    // até 3 tentativas: rede móvel oscila
+    for (let t = 0; t < 3; t++) {
+      const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+      if (!error) {
+        setProfile(data ?? null);
+        return;
+      }
+      await new Promise((ok) => setTimeout(ok, 800 * (t + 1)));
+    }
+    // todas falharam: mantém o perfil anterior e libera a tela (que mostra o estado de erro/login)
+    setPerfilFalhou(true);
   }, []);
 
   useEffect(() => {
@@ -76,7 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       user: session?.user ?? null,
       profile,
-      loading,
+      // logado mas perfil ainda não chegou ⇒ continua "carregando" (evita decisões com perfil vazio)
+      loading: loading || (session !== null && profile === null && !perfilFalhou),
       isAdmin: profile?.papel_global === 'admin' && profile.status === 'active',
       status: profile?.status ?? null,
       signOut: async () => {
@@ -85,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       refreshProfile: () => carregarPerfil(session?.user.id),
     }),
-    [session, profile, loading, carregarPerfil],
+    [session, profile, loading, perfilFalhou, carregarPerfil],
   );
 
   return <AuthContext.Provider value={api}>{children}</AuthContext.Provider>;

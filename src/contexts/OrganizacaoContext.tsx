@@ -32,9 +32,11 @@ export function OrganizacaoProvider({ children }: { children: ReactNode }) {
   const { user, profile, isAdmin, refreshProfile } = useAuth();
   const qc = useQueryClient();
 
-  const { data: organizacoes = [], isLoading } = useQuery({
+  const ativoPerfil = Boolean(user && profile?.status === 'active');
+  const { data: organizacoes = [], isPending, isError } = useQuery({
     queryKey: qkCore.minhasOrganizacoes(user?.id),
-    enabled: Boolean(user && profile?.status === 'active'),
+    enabled: ativoPerfil,
+    retry: 3,
     queryFn: async (): Promise<OrganizacaoComPapel[]> => {
       const { data, error } = await supabase
         .from('organizacao_membros')
@@ -71,9 +73,10 @@ export function OrganizacaoProvider({ children }: { children: ReactNode }) {
       isOwner: isAdmin || (ativa && papel === 'owner'),
       organizacoes,
       trocarOrganizacao,
-      loading: isLoading,
+      // espera o perfil e a lista de empresas antes de concluir "sem organização"
+      loading: Boolean(user) && (!profile || (ativoPerfil && isPending && !isError)),
     };
-  }, [atual, isAdmin, organizacoes, trocarOrganizacao, isLoading]);
+  }, [atual, isAdmin, organizacoes, trocarOrganizacao, user, profile, ativoPerfil, isPending, isError]);
 
   return <OrganizacaoContext.Provider value={api}>{children}</OrganizacaoContext.Provider>;
 }
